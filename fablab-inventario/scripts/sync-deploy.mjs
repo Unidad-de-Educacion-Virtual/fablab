@@ -26,7 +26,7 @@
 // Requiere git y acceso SSH a Masterkillerr/*.
 
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, cpSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, cpSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -72,7 +72,13 @@ const which = pushIdx !== -1 && process.argv[pushIdx + 1]
   : ['api', 'web'];
 const forceWeb = process.argv.includes('--force-web');
 
-const sh = (cmd, cwd) => execSync(cmd, { cwd, stdio: 'inherit' });
+const sh = (cmd, cwd, extraEnv) => execSync(cmd, {
+  cwd,
+  stdio: 'inherit',
+  // Windows: `VAR=x cmd` no existe en cmd.exe (el shell de execSync), así que
+  // las variables van por env en vez de ir pegadas al comando.
+  env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+});
 const shOut = (cmd, cwd) => execSync(cmd, { cwd, encoding: 'utf8' }).trim();
 
 function ensureClone(name, t) {
@@ -139,10 +145,13 @@ function syncWeb(t) {
   // --clear, un export anterior (p. ej. de prueba, sin token) deja su bundle
   // cacheado y el deploy sube la URL/token VIEJOS sin avisar — solo se detecta
   // si cambió el host (la verificación de abajo).
-  const tokenPart = process.env.EXPO_PUBLIC_API_TOKEN ? `EXPO_PUBLIC_API_TOKEN=${process.env.EXPO_PUBLIC_API_TOKEN} ` : '';
-  const turnstilePart = TURNSTILE_SITEKEY ? `EXPO_PUBLIC_TURNSTILE_SITEKEY=${TURNSTILE_SITEKEY} ` : '';
+  const exportEnv = {
+    EXPO_PUBLIC_API_URL: API_URL,
+    ...(process.env.EXPO_PUBLIC_API_TOKEN ? { EXPO_PUBLIC_API_TOKEN: process.env.EXPO_PUBLIC_API_TOKEN } : {}),
+    ...(TURNSTILE_SITEKEY ? { EXPO_PUBLIC_TURNSTILE_SITEKEY: TURNSTILE_SITEKEY } : {}),
+  };
   console.log(`[web] exportando con EXPO_PUBLIC_API_URL=${API_URL}${process.env.EXPO_PUBLIC_API_TOKEN ? ' + token de escritura' : ''}${TURNSTILE_SITEKEY ? ' + sitekey Turnstile' : ''} ...`);
-  sh(`${tokenPart}${turnstilePart}EXPO_PUBLIC_API_URL=${API_URL} npx expo export --platform web --clear`, APP_ROOT);
+  sh('npx expo export --platform web --clear', APP_ROOT, exportEnv);
   const dist = join(APP_ROOT, 'dist');
   if (!existsSync(dist)) {
     console.error('[web] el export no generó dist/');
@@ -170,7 +179,7 @@ function syncWeb(t) {
 }
 
 function readFileSyncSafe(p) {
-  try { return execSync(`cat "${p}"`, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); }
+  try { return readFileSync(p, 'utf8'); }
   catch { return ''; }
 }
 
