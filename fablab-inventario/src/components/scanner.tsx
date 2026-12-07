@@ -2,7 +2,7 @@
 // que la app busca como `codigo` exacto.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
@@ -24,6 +24,8 @@ export function Scanner({ onScanned }: { onScanned: (data: string) => void }) {
   const [reticleOpacity] = useState(() => new Animated.Value(0));
   const [reticleScale] = useState(() => new Animated.Value(1));
   const refocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cameraBoxRef = useRef<View>(null);
+  const cajaRef = useRef({ width: 0, height: 0 });
 
   useEffect(
     () => () => {
@@ -32,16 +34,11 @@ export function Scanner({ onScanned }: { onScanned: (data: string) => void }) {
     [],
   );
 
-  // expo-camera no expone foco por coordenada: alternar `autofocus` a 'on' dispara
-  // un ciclo de autofoco y volver a 'off' restaura el enfoque continuo. El "off"
-  // previo garantiza que el cambio de prop se note aunque ya estuviera en 'on'.
-  function handleFocusTap(event: GestureResponderEvent) {
-    const { locationX, locationY } = event.nativeEvent;
-
-    setReticle({
-      x: locationX - RETICLE_SIZE / 2,
-      y: locationY - RETICLE_SIZE / 2,
-    });
+  function dibujarReticula(x: number, y: number) {
+    const { width, height } = cajaRef.current;
+    const left = width > 0 ? Math.min(Math.max(x - RETICLE_SIZE / 2, 0), width - RETICLE_SIZE) : x - RETICLE_SIZE / 2;
+    const top = height > 0 ? Math.min(Math.max(y - RETICLE_SIZE / 2, 0), height - RETICLE_SIZE) : y - RETICLE_SIZE / 2;
+    setReticle({ x: left, y: top });
 
     reticleOpacity.stopAnimation();
     reticleOpacity.setValue(1);
@@ -50,6 +47,29 @@ export function Scanner({ onScanned }: { onScanned: (data: string) => void }) {
       Animated.timing(reticleOpacity, { toValue: 0, duration: 800, useNativeDriver: true }),
       Animated.timing(reticleScale, { toValue: 1, duration: 320, useNativeDriver: true }),
     ]).start();
+  }
+
+  // expo-camera no expone foco por coordenada: alternar `autofocus` a 'on' dispara
+  // un ciclo de autofoco y volver a 'off' restaura el enfoque continuo. El "off"
+  // previo garantiza que el cambio de prop se note aunque ya estuviera en 'on'.
+  function handleFocusTap(event: GestureResponderEvent) {
+    // En web locationX/Y puede faltar (el nativo de react-native-web no siempre
+    // los trae) — se cae a pageX/pageY relativos a la caja medida en pantalla.
+    const native = event.nativeEvent as typeof event.nativeEvent & { clientX?: number; clientY?: number; offsetX?: number; offsetY?: number };
+
+    if (Platform.OS === 'web') {
+      // react-native-web no siempre trae locationX/Y: usar coordenadas de página
+      // relativas a la caja medida en pantalla.
+      const pageX = native.pageX ?? native.clientX;
+      const pageY = native.pageY ?? native.clientY;
+      if (typeof pageX === 'number' && typeof pageY === 'number' && cameraBoxRef.current) {
+        cameraBoxRef.current.measureInWindow((boxX, boxY) => dibujarReticula(pageX - boxX, pageY - boxY));
+      } else {
+        dibujarReticula(native.offsetX ?? 0, native.offsetY ?? 0);
+      }
+    } else {
+      dibujarReticula(native.locationX, native.locationY);
+    }
 
     if (refocusTimer.current) clearTimeout(refocusTimer.current);
     setAutofocus('off');
@@ -79,7 +99,13 @@ export function Scanner({ onScanned }: { onScanned: (data: string) => void }) {
   }
 
   return (
-    <View style={styles.cameraBox}>
+    <View
+      ref={cameraBoxRef}
+      onLayout={(event) => {
+        cajaRef.current = event.nativeEvent.layout;
+      }}
+      style={styles.cameraBox}
+    >
       <CameraView
         style={StyleSheet.absoluteFill}
         facing="back"
