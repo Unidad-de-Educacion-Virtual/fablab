@@ -417,7 +417,7 @@ export default function HomeScreen() {
           {openAction === 'scan' && <ActionPanel>
             {scannedItem === undefined && !scanError && (
               <>
-                <ThemedText themeColor="textSecondary" style={styles.description}>Apunta la cámara al Data Matrix del elemento: se busca el código y su ficha se abre sola.</ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.description}>Apunta la cámara al Data Matrix del elemento: se busca el código y su ficha se abre sola. Toca la vista para enfocar.</ThemedText>
                 <Scanner onScanned={handleScanned} />
               </>
             )}
